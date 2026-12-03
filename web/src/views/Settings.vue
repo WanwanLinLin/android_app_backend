@@ -66,29 +66,6 @@
       </el-table>
     </div>
 
-    <!-- 使用说明 -->
-    <div class="section page-card">
-      <div class="section-head">
-        <div>
-          <div class="section-title">接口说明</div>
-          <div class="muted">请求头携带 <span class="mono">Authorization: Bearer &lt;你的 API Key&gt;</span>，可访问且仅可访问本账号自建的知识库。</div>
-        </div>
-      </div>
-
-      <div class="doc-block">
-        <div class="doc-item" v-for="d in docs" :key="d.method + d.path">
-          <div class="doc-line">
-            <el-tag :type="d.method === 'GET' ? 'success' : 'primary'" size="small" effect="dark" round>
-              {{ d.method }}
-            </el-tag>
-            <span class="mono doc-path">{{ baseOrigin }}{{ d.path }}</span>
-          </div>
-          <div class="muted doc-desc">{{ d.desc }}</div>
-          <pre class="doc-curl">{{ d.curl }}</pre>
-        </div>
-      </div>
-    </div>
-
     <!-- 生成结果弹窗 -->
     <el-dialog v-model="createdVisible" title="API Key 已生成" width="560px" :close-on-click-modal="false">
       <el-alert type="warning" :closable="false" show-icon
@@ -126,8 +103,6 @@ import { apiKeyList, apiKeyAdd, apiKeyStatus, apiKeyDelete } from '@/api'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
-// 后端与本前端同源部署（生产 nginx 把 /v1 反代到后端），文档里的示例地址跟随当前 origin
-const baseOrigin = location.origin
 
 const keys = ref([])
 const loading = ref(false)
@@ -190,25 +165,6 @@ async function copy(text) {
   }
 }
 
-const docs = [
-  {
-    method: 'POST', path: '/v1/kb/open/retrieval', desc: '检索（混合 BM25+向量）。不传 kb_ids 则检索本账号全部知识库。chunk 含 images 字段（配图访问路径，可能为空数组），拼上服务地址即可直接作为图片 URL 展示，如 http://<host:8852>/v1/kb/image/kb/1/doc/2/ab12_p3.png。',
-    curl: `curl -X POST ${baseOrigin || 'http://<host:8852>'}/v1/kb/open/retrieval \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -H "Content-Type: application/json" \\\n  -d '{"question":"如何开机？","size":5,"kb_ids":[1]}'`,
-  },
-  {
-    method: 'GET', path: '/v1/kb/open/kb/list', desc: '本账号可访问的知识库列表。',
-    curl: `curl ${baseOrigin || 'http://<host:8852>'}/v1/kb/open/kb/list \\\n  -H "Authorization: Bearer <API_KEY>"`,
-  },
-  {
-    method: 'GET', path: '/v1/kb/open/{kb_id}/document/list', desc: '指定知识库的文档列表（分页：page/size）。',
-    curl: `curl "${baseOrigin || 'http://<host:8852>'}/v1/kb/open/1/document/list?page=1&size=20" \\\n  -H "Authorization: Bearer <API_KEY>"`,
-  },
-  {
-    method: 'POST', path: '/v1/kb/open/{kb_id}/document/upload', desc: '上传文档（multipart，字段名 files，可多个；可选 ?parser_id= 指定切片方法）。',
-    curl: `curl -X POST ${baseOrigin || 'http://<host:8852>'}/v1/kb/open/1/document/upload \\\n  -H "Authorization: Bearer <API_KEY>" \\\n  -F "files=@手册.pdf"`,
-  },
-]
-
 onMounted(loadKeys)
 </script>
 
@@ -228,17 +184,6 @@ onMounted(loadKeys)
 .key-preview { color: #6b7188; letter-spacing: 0.5px; }
 .row-actions { display: flex; align-items: center; justify-content: flex-end; gap: 2px; white-space: nowrap; }
 .row-actions :deep(.el-button + .el-button) { margin-left: 0; }
-
-.doc-block { display: flex; flex-direction: column; gap: 18px; }
-.doc-item { border: 1px solid #eef0f7; border-radius: 12px; padding: 14px 16px; background: #fbfbfe; }
-.doc-line { display: flex; align-items: center; gap: 10px; }
-.doc-path { font-size: 13px; color: #4338ca; word-break: break-all; }
-.doc-desc { font-size: 12.5px; margin: 6px 0 10px; }
-.doc-curl {
-  margin: 0; background: #2c3142; color: #e6e8f0; border-radius: 8px;
-  padding: 12px 14px; font-size: 12px; line-height: 1.6; overflow-x: auto;
-  font-family: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
-}
 
 .empty { text-align: center; color: #9aa0b5; padding: 24px 0; }
 .empty p { margin: 10px 0 0; font-size: 13px; }
