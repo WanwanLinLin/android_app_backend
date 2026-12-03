@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from sqlalchemy import inspect, text  # noqa: E402
 from mybatisPlus.tables.sqlcli import async_engine  # noqa: E402
-from mybatisPlus.tables.api_key import UserApiKey  # noqa: E402
+from mybatisPlus.tables.industrial_park import UserApiKey  # noqa: E402  2026-11-27 表定义并入 industrial_park
 
 
 async def main():

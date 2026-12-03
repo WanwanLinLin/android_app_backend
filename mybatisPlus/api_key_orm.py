@@ -9,7 +9,7 @@ dict 或 GeneticResponse；is_delete 历史可能为 NULL，过滤一律兼容 N
 from sqlalchemy import select, update
 
 from .tables.sqlcli import AsyncSessionLocal
-from .tables.api_key import UserApiKey
+from .tables.industrial_park import UserApiKey  # 2026-11-27 表定义并入 industrial_park
 from .tables.industrial_park import beijing_now
 from utils.common.schema import GeneticResponse
 

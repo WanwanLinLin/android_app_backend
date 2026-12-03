@@ -23,12 +23,18 @@ from modules.connect_check.views import router as connect_check_router
 from modules.llm_test.views import router as llm_test_router
 from modules.kb.views import router as kb_router
 from modules.rhn_workflow.views import router as rhn_workflow_router
+from modules.service_proxy.views import router as service_proxy_router
 from utils.apierror import AdminRequiredError, JwtAuthError
 from utils.getLogs import LOG
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 服务代理：全局 httpx 连接池挂到 app.state，proxy_pass 复用之。
+    # 不挂则 fastapi_reverse_proxy 每请求 fallback 新建 AsyncClient，
+    # 单次 HTTP 代理多 ~20ms 建池/拆池开销（2026-11-27 实测）。
+    from fastapi_reverse_proxy import create_httpx_client, close_httpx_client
+    await create_httpx_client(app)
     # LLM 自动化测试定时调度器：uvicorn 事件循环内的后台协程，无额外线程
     from utils.plugin_test.scheduler import start_scheduler
     start_scheduler()
@@ -40,6 +46,10 @@ async def lifespan(app: FastAPI):
         from utils.getLogs import kb_logger
         kb_logger.error(f"kb 启动恢复失败: {e}")
     yield
+    try:
+        await close_httpx_client(app)
+    except Exception:
+        pass
     try:
         from utils.kb.es_client import close_es
         from utils.kb.minio_client import close_client
@@ -75,6 +85,7 @@ app.include_router(connect_check_router)
 app.include_router(llm_test_router)
 app.include_router(kb_router)
 app.include_router(rhn_workflow_router)
+app.include_router(service_proxy_router)
 
 
 @app.exception_handler(JwtAuthError)

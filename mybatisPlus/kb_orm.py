@@ -9,7 +9,7 @@ API Key 是账号级凭证，已迁至 api_key_orm（UserApiKey）。
 from sqlalchemy import func, select, update
 
 from .tables.sqlcli import AsyncSessionLocal
-from .tables.kb import KbDataset, KbDocument
+from .tables.industrial_park import KbDataset, KbDocument  # 2026-11-27 表定义并入 industrial_park
 from utils.common.schema import GeneticResponse
 
 

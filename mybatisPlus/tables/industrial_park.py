@@ -347,3 +347,117 @@ class PluginTestRun(Base):
     report = Column(JSON, default=None, comment="该次完整测试报告快照")
     owner_id = Column(Integer, index=True, default=None, comment="任务创建者 User.id（随任务）")
     create_time = Column(DateTime, default=lambda: beijing_now())
+
+
+# ===================== 以下表自独立文件并入（2026-11-27，集中管理） =====================
+
+
+class UserApiKey(Base):
+    """账号级对外 API Key（模块无关，供各模块开放接口共用鉴权）。
+
+    管理接口 /v1/user/apikey/*（JWT）；消费方以 Bearer sk-xxx 调用各模块
+    开放接口（当前：知识库 /v1/kb/open/*、服务代理 /v1/proxy/*），后续新
+    模块复用同一密钥与鉴权依赖（utils/api_key_auth.current_api_key）。
+    安全口径：库里只存 SHA256 哈希，明文仅在创建响应里出现一次；
+    key 归属某后台账号，开放接口以归属者身份判定数据范围。
+    （原 tables/api_key.py，2026-11-27 并入本文件，表名与结构不变。）"""
+    __tablename__ = "UserApiKey"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(128), default=None, comment="备注名（如“产线质检系统”）")
+    key_hash = Column(String(64), unique=True, index=True, nullable=False, comment="API Key 的 SHA256 十六进制")
+    key_prefix = Column(String(16), default=None, comment="明文前 11 位（列表展示辨认用，非机密）")
+    created_by = Column(Integer, index=True, nullable=False, comment="归属 User.id（无外键）")
+    owner_name = Column(String(64), default=None, comment="归属用户名（冗余展示）")
+    status = Column(Integer, default=1, comment="1 启用 / 0 停用（停用即时失效，可恢复）")
+    last_used_time = Column(DateTime, default=None, comment="最近一次调用时间")
+    create_time = Column(DateTime, default=lambda: beijing_now())
+    update_time = Column(DateTime, default=lambda: beijing_now(), onupdate=lambda: beijing_now())
+    is_delete = Column(Boolean, index=True, default=False, comment="该条记录是否已被删除")
+
+
+class KbDataset(Base):
+    """知识库表（对应 ragflow 的 Knowledgebase）。
+
+    （原 tables/kb.py，2026-11-27 并入本文件，表名与结构不变。）"""
+    __tablename__ = "KbDataset"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(128), index=True, nullable=False, comment="知识库名称")
+    desc = Column(String(512), default=None, comment="描述")
+    created_by = Column(Integer, index=True, default=None, comment="创建者 User.id（无外键）；库归创建者私有，admin 不代改代删")
+    owner_name = Column(String(64), default=None, comment="创建者用户名（冗余，admin 列表展示归属）")
+    embd_id = Column(String(128), default=None, comment="嵌入模型名（config.yaml kb.embedding.models 的键）")
+    embd_dim = Column(Integer, default=1024, comment="向量维度（建库后不可变更，ES 向量列按维分列）")
+    parser_id = Column(String(32), default="General", comment="默认切片方法（对齐 ragflow parser_id），文档未单独指定时继承")
+    chunk_token_num = Column(Integer, default=256, comment="分块目标 token 数")
+    similarity_threshold = Column(Float, default=0.2, comment="检索相似度阈值")
+    rerank_limit = Column(Integer, default=64, comment="检索候选命中上限（融合截断/rerank 条数，8~256）")
+    vision_config = Column(JSON, default=None, comment="PDF 图像分析库级覆盖：{page_ocr: all|scan|off, photo_describe: bool}，缺省跟随 config kb.vision")
+    vector_similarity_weight = Column(Float, default=0.3, comment="融合打分中向量分量权重（其余为全文 BM25 归一权重）")
+    doc_num = Column(Integer, default=0, comment="文档数（冗余计数）")
+    chunk_num = Column(Integer, default=0, comment="chunk 数（冗余计数）")
+    token_num = Column(Integer, default=0, comment="token 总数（冗余计数）")
+    create_time = Column(DateTime, default=lambda: beijing_now())
+    update_time = Column(DateTime, default=lambda: beijing_now(), onupdate=lambda: beijing_now())
+    is_delete = Column(Boolean, index=True, default=False, comment="该条记录是否已被删除")
+
+
+class KbDocument(Base):
+    """知识库文档表（对应 ragflow 的 Document）。
+
+    （原 tables/kb.py，2026-11-27 并入本文件，表名与结构不变。）"""
+    __tablename__ = "KbDocument"
+
+    id = Column(Integer, primary_key=True, index=True)
+    kb_id = Column(Integer, index=True, nullable=False, comment="所属知识库id（KbDataset.id，无外键）")
+    name = Column(String(256), nullable=False, comment="文件名")
+    file_type = Column(String(32), default=None, comment="扩展名：txt|md|pdf|docx")
+    size = Column(Integer, default=0, comment="文件字节数")
+    location = Column(String(512), default=None, comment="MinIO 对象 key")
+    # 状态机与 ragflow Document.run/progress 对齐：0 未解析 / 1 解析中 / 2 已取消 / 3 完成 / -1 失败
+    run = Column(Integer, index=True, default=0, comment="0未解析|1解析中|2取消|3完成|-1失败")
+    progress = Column(Float, default=0.0, comment="解析进度 0~1（失败时为 -1）")
+    progress_msg = Column(Text, default=None, comment="解析过程/错误信息")
+    parser_id = Column(String(32), default=None, comment="切片方法（对齐 ragflow parser_id）：General|Q&A|Manual|Paper|Book|Laws|One|Tag，缺省 General")
+    parser_config = Column(JSON, default=None, comment="文档级解析参数（chunk_token_num 覆盖库级）")
+    available = Column(Boolean, default=True, comment="是否启用（停用后其 chunk 在 ES 置 available_int=0，不参与检索）")
+    chunk_num = Column(Integer, default=0, comment="chunk 数")
+    token_num = Column(Integer, default=0, comment="token 数")
+    create_time = Column(DateTime, default=lambda: beijing_now())
+    update_time = Column(DateTime, default=lambda: beijing_now(), onupdate=lambda: beijing_now())
+    is_delete = Column(Boolean, index=True, default=False, comment="该条记录是否已被删除")
+
+
+class ProxyEndpoint(Base):
+    """第三方服务反向代理端点（modules/service_proxy 统一管理，2026-11-27）。
+
+    把「自身没有真实鉴权」的第三方服务收口到平台入口 /v1/proxy/{name} 后
+    统一以平台 apikey（UserApiKey，Authorization: Bearer sk-xxx）放行：
+      - protocol=http 的端点转发任意 HTTP 请求（流式透传，multipart/JSON 均可）；
+      - protocol=ws   的端点做 WebSocket 双向透传。
+    每个第三方接口一行（同一服务的 WS 与 HTTP 是两个端点、两行记录）。
+
+    upstream_url 含 scheme 不带尾斜杠（ws 端点写 ws:// 或 wss://）；
+    upstream_path 为上游路径，可含 ?query，支持占位符：
+      {uid}  调用方 query 的 uid，缺省用 apikey 归属者名（URL 编码后代入）
+    auth_required=False 的端点免鉴权直接转发（默认必须开鉴权，仅用于
+    上游自带鉴权且凭证在路径/头里透传的场景）。
+    status=off_shelf 的端点拒绝服务（404），与上下架全局语义一致。
+    """
+    __tablename__ = "ProxyEndpoint"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String(64), unique=True, index=True, nullable=False,
+                  comment="端点标识（对外 URL /v1/proxy/{name}，小写字母/数字/-/_）")
+    desc = Column(String(256), default=None, comment="端点描述")
+    category = Column(String(32), index=True, default="ASR", comment="服务类别（展示分组用，如 ASR|TTS|LLM）")
+    protocol = Column(String(8), nullable=False, default="http", comment="协议：http（含 https 转发）| ws")
+    upstream_url = Column(String(256), nullable=False, comment="上游服务地址（含 scheme，不带尾斜杠）")
+    upstream_path = Column(String(256), nullable=False, comment="上游路径（可含 ?query，支持 {uid} 占位符）")
+    forward_query = Column(Boolean, default=False, comment="是否把调用方 query 原样带到上游（默认否，防 apikey 等参数泄露给第三方）")
+    auth_required = Column(Boolean, default=True, comment="是否要求平台 apikey（Bearer sk-xxx）鉴权")
+    status = shelf_status()
+    create_time = Column(DateTime, default=lambda: beijing_now())
+    update_time = Column(DateTime, default=lambda: beijing_now(), onupdate=lambda: beijing_now())
+    is_delete = Column(Boolean, index=True, default=False, comment="该条记录是否已被删除")

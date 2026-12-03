@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from mybatisPlus.tables.sqlcli import async_engine  # noqa: E402
-from mybatisPlus.tables.kb import KbDataset, KbDocument  # noqa: E402
+from mybatisPlus.tables.industrial_park import KbDataset, KbDocument  # noqa: E402  2026-11-27 表定义并入 industrial_park
 from sqlalchemy import inspect  # noqa: E402
 
 
