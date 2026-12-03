@@ -138,8 +138,6 @@ class TTSProvider(TTSProviderBase):
                 save_file_name = str(uuid.uuid4()) + f".{self.format}"
                 _save_path = config_data["CACHE"]["tts_cache"] + save_file_name
                 if not text: return _save_path
-                # print(f"原始音频保存路径：{_save_path}")
-                # print(f"采样后的音频保存路径：{save_path}")
                 try:
                     input_data = {
                         "input": text,
@@ -204,7 +202,6 @@ class TTSProvider(TTSProviderBase):
                                     # 取出前 640 字节（重采样后 16k/16bit，20ms 一帧）
                                     data = buffer[:640]
                                     del buffer[:640]
-                                    # print(f"{datetime.now()} len(data) is {len(data)} || len(converted) is {len(converted)}")
                                     conn.tts_data_queue.put_nowait(bytes(data))
                                     self.audio_data += bytes(data)
                             # 循环结束后，如果缓冲区有剩余（< 640 字节）

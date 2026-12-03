@@ -28,8 +28,6 @@ class TTSProvider(TTSProviderBase):
             start_time = time.perf_counter()
             _save_path = config_data["CACHE"]["tts"] + str(uuid.uuid4()) + ".pcm"
             save_path = config_data["CACHE"]["tts"] + "16k_" + str(uuid.uuid4()) + ".pcm"
-            # print(f"原始音频保存路径：{_save_path}")
-            # print(f"采样后的音频保存路径：{save_path}")
             try:
                 async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30), connector=aiohttp.TCPConnector(ssl=False)) as session:
                     async with session.post(self.url, json={
@@ -41,7 +39,6 @@ class TTSProvider(TTSProviderBase):
                             await f.write(audio_data)
                         # command = f"ffmpeg -i {_save_path} -ar 16000 -c:a pcm_s16le {save_path}"
                         command = f"ffmpeg -f s16le -ar 24000 -ac 1 -i {_save_path} -f s16le -ar 16000 {save_path}"
-                        # print(f"save_path is {save_path}")
                         process = await asyncio.create_subprocess_shell(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                         output, error = await process.communicate()
                         LOG(f"合成的文本：{text} || 花费时间：{time.perf_counter() - start_time} 秒", "DEBUG")            

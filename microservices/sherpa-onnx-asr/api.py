@@ -1,6 +1,7 @@
 import os
 import time
 import asyncio
+import logging
 import uvicorn
 import sherpa_onnx
 import numpy as np
@@ -8,6 +9,9 @@ import soundfile as sf
 from queue import Queue
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from sherpa_onnx import OfflineRecognizer, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("sherpa_onnx_asr")
 
 app = FastAPI()
 
@@ -29,8 +33,7 @@ a, sample_rate = sf.read(wave_filename, dtype="int16", always_2d=True)
 stream = recognizer.create_stream()
 stream.accept_waveform(sample_rate, a)
 recognizer.decode_stream(stream)
-print(wave_filename)
-print(stream.result)
+logger.info(f"加载测试音频 {wave_filename} 识别结果：{stream.result}")
 
 
 def stt(audio):
@@ -38,7 +41,7 @@ def stt(audio):
     stream = recognizer.create_stream()
     stream.accept_waveform(16000, np.frombuffer(audio, dtype=np.int16))
     recognizer.decode_stream(stream)
-    print(f"流式语音识别结果：{stream.result.text} | 耗时：{time.perf_counter() - start_time} 秒")
+    logger.info(f"流式语音识别结果：{stream.result.text} | 耗时：{time.perf_counter() - start_time} 秒")
     return stream.result.text, stream.result.lang
     
 
@@ -73,7 +76,7 @@ async def websocket_endpoint(websocket: WebSocket):
             send_stt_res(websocket, q)
         )
     except WebSocketDisconnect:
-        print(f"manba out")
+        logger.info("manba out")
 
 
 if __name__ == "__main__":

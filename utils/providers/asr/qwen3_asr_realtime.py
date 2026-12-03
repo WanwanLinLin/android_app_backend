@@ -3,6 +3,7 @@ import base64
 import hashlib
 import hmac
 import json
+import re
 import time
 import uuid
 import base64
@@ -43,7 +44,8 @@ class ASRProvider(ASRProviderBase):
         try:
             # 对于 websockets >= 14.0，使用 additional_headers
             url = conn.global_config.get("asr_config").get("url").format(uid=conn.uid, apikey=conn.global_config.get("asr_config").get("apikey"))
-            print(f"url is {url}")
+            # url 经 format 后内含明文 apikey，落日志前必须掩码（2026-12-03 由 print 改 LOG）
+            LOG(f"{TAG} 连接上游 ASR：{re.sub(r'(apikey=)[^&]*', r'\1***', url)}", "DEBUG")
             async with websockets.connect(
                 url,
                 additional_headers=self.params.get("headers")

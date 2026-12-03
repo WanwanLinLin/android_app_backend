@@ -17,7 +17,6 @@ from fastapi import FastAPI, WebSocket
 from pydantic import BaseModel
 from fireredvad import FireRedVadCpp
 from funasr import AutoModel
-from datetime import datetime
 
 yaml_path = "../../config.yaml"
 with open(yaml_path, 'r') as file:
@@ -44,8 +43,12 @@ def vad_model_paths(base_path: str = "") -> tuple:
 app = FastAPI()
 CHUNK_SIZE = 320
 # CHUNK_SIZE = 1920
-# logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
-def print_log(text): print(f"{datetime.now()} {text}")
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+logger = logging.getLogger("sensevoice_stream")
+
+
+def print_log(text):
+    logger.info(text)
 
 model_asr = AutoModel(
     model="../../models/SenseVoiceSmall",

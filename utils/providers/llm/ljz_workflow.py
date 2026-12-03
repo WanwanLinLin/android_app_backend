@@ -36,7 +36,6 @@ class LLMProvider(LLMProviderBase):
                             if chunk:
                                 try:
                                     decoded_data = chunk.decode('utf-8')
-                                    # print(f"rag origin string: {decoded_data[:100]}")
                                     # 查找 JSON 数据部分
                                     json_str = decoded_data.split('data:')[1].strip()
                                     output = json.loads(json_str)

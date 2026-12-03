@@ -102,7 +102,6 @@ class TTSProvider(TTSProviderBase):
                         data = buffer[:640]
                         del buffer[:640]
                         # 处理 data（正好 320 字节）
-                        # print(f"{datetime.now()} len(data) is {len(data)} || len(converted) is {len(converted)}")
                         conn.tts_data_queue.put_nowait(bytes(data))
                         
         except websockets.exceptions.ConnectionClosedOK:

@@ -58,7 +58,6 @@ class LLMProvider(LLMProviderBase):
                             if chunk:
                                 try:
                                     decoded_data = chunk.decode('utf-8')
-                                    # print(f"rag origin string: {decoded_data[:100]}")
                                     # 查找 JSON 数据部分
                                     json_str = decoded_data.split('data:')[1].strip()
                                     data_dict = json.loads(json_str)
@@ -67,7 +66,6 @@ class LLMProvider(LLMProviderBase):
                                         pkg_nums += 1
                                         if pkg_nums == 1:
                                             LOG(f"ragflow api获取首token时间: {time.perf_counter() - start_time} 秒", "DEBUG")
-                                        # print("data_dict['data'] is ", data_dict['data'])
                                         if data_dict["code"] == 500:
                                             output = "知识库未找到答案！"
                                         else:
