@@ -22,6 +22,7 @@ from modules.session.views import router as session_router
 from modules.connect_check.views import router as connect_check_router
 from modules.llm_test.views import router as llm_test_router
 from modules.kb.views import router as kb_router
+from modules.jev.views import router as jev_router
 from modules.rhn_workflow.views import router as rhn_workflow_router
 from modules.service_proxy.views import router as service_proxy_router
 from utils.apierror import AdminRequiredError, JwtAuthError
@@ -57,6 +58,12 @@ async def lifespan(app: FastAPI):
         await close_client()
     except Exception:
         pass
+    try:
+        # 异步日志优雅关停放最后：上面关停过程产生的日志也要刷盘
+        from utils.getLogs import shutdown_logging
+        shutdown_logging()
+    except Exception:
+        pass
 
 
 app = FastAPI(title="数字人对话通用接口文档", docs_url="/digitalhuman/api/v1",
@@ -84,6 +91,7 @@ app.include_router(session_router)
 app.include_router(connect_check_router)
 app.include_router(llm_test_router)
 app.include_router(kb_router)
+app.include_router(jev_router)
 app.include_router(rhn_workflow_router)
 app.include_router(service_proxy_router)
 

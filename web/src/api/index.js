@@ -125,8 +125,13 @@ export const kbChunkList = (kbId, params) => http.get(`/v1/kb/${kbId}/chunk/list
 // 检索为同步接口（含 embedding 往返），超时放宽
 export const kbRetrieval = (payload) => http.post('/v1/kb/retrieval', payload, { timeout: 60000 })
 
-// 对外 API Key 管理（JWT 鉴权，用户管理自己的 key）
-// 账号级 API Key（模块无关，各模块开放接口共用，管理挂 user 下）
+// ===================== JEV 决策模型（Beta）：知识库模块下的新类别 =====================
+// 单步决策打分服务（协议 jev27-bare-v1），非对话模型：入参问题+候选项，出参概率分布。
+// info 读服务能力与连通性；decide 是同步推理（thinking=on 约 2-3s），超时放宽
+export const jevInfo = () => http.get('/v1/jev/info')
+export const jevDecide = (payload) => http.post('/v1/jev/decide', payload, { timeout: 120000 })
+
+// 对外 API Key 管理（JWT 鉴权，用户管理自己的 key）// 账号级 API Key（模块无关，各模块开放接口共用，管理挂 user 下）
 export const apiKeyList = () => http.get('/v1/user/apikey/list')
 export const apiKeyAdd = (payload) => http.post('/v1/user/apikey/add', payload)
 export const apiKeyStatus = (id, status) => http.post(`/v1/user/apikey/status/${id}?status=${status}`)

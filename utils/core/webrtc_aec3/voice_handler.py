@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import io
 import os
 import threading
 import time
@@ -283,11 +284,21 @@ async def webrtc_aec3(websocket: WebSocket, conn: ConnectionObjectCustomAec3):
                 conn.status = WebsocketConnectionEvent.IDLE.value
                 file_path = config_data["CACHE"]["tts"] + str(uuid.uuid4()) + ".wav"
                 pcm_data = conn.previous_frame_list + conn.all_asr_data
-                with wave.open(file_path, "wb") as wf:
+                # WAV 先在内存组装（wave 对 BytesIO 不敏感、纯 memcpy 微秒级），
+                # 落盘改单次异步写：wave.open 直接同步写盘会阻塞事件循环
+                # （容器 overlayfs/磁盘繁忙时可达几十 ms）。aiofiles 的 write
+                # 走线程池（与 to_thread 同原理，与本项目 AsyncWavReader 风格
+                # 一致）。必须 await 写完再入队：recognize_asr_file 拿到即消费，
+                # 先入队后异步写会读到半个文件。
+                buf = io.BytesIO()
+                with wave.open(buf, "wb") as wf:
                     wf.setnchannels(1)
                     wf.setsampwidth(2)
                     wf.setframerate(16000)
                     wf.writeframes(b"".join(pcm_data))
+                wav_bytes = buf.getvalue()
+                async with aiofiles.open(file_path, "wb") as f:
+                    await f.write(wav_bytes)
                 conn.client_voice_stop = True
                 conn.collect_previous = True
                 conn.client_have_voice = False

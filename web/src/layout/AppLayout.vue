@@ -53,6 +53,11 @@
           <el-icon><Notebook /></el-icon>
           <span>ragflow</span>
         </el-menu-item>
+        <el-menu-item index="/kb/jev">
+          <el-icon><Guide /></el-icon>
+          <span>JEV决策模型</span>
+          <el-tag size="small" type="warning" effect="light" round class="beta-tag">Beta</el-tag>
+        </el-menu-item>
       </el-menu>
 
       <div class="aside-foot">
@@ -109,7 +114,7 @@ import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Cpu, OfficeBuilding, MagicStick,
-  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Notebook, Setting, ArrowDown
+  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Notebook, Guide, Setting, ArrowDown
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logout } from '@/api'
@@ -178,6 +183,8 @@ async function onLogout() {
   color: #4338ca !important; font-weight: 600;
   box-shadow: inset 3px 0 0 #6366f1;
 }
+/* 菜单项内的 Beta 标记（JEV 决策模型尚在试用阶段） */
+.beta-tag { margin-left: 6px; transform: scale(0.86); transform-origin: left center; }
 
 .aside-foot {
   margin-top: auto; padding: 14px 20px; font-size: 12px; color: #98a0b3;

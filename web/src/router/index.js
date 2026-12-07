@@ -19,6 +19,7 @@ const routes = [
       { path: 'llmAutoTest', name: 'llmAutoTest', component: () => import('@/views/LlmAutoTest.vue'), meta: { title: 'LLM自动化测试' } },
       { path: 'kb/ragflow', name: 'kbRagflow', component: () => import('@/views/KnowledgeBase.vue'), meta: { title: '知识库 · ragflow' } },
       { path: 'kb/ragflow/:kbId', name: 'kbDetail', component: () => import('@/views/KnowledgeBaseDetail.vue'), meta: { title: '知识库详情' } },
+      { path: 'kb/jev', name: 'kbJev', component: () => import('@/views/JevDecision.vue'), meta: { title: '知识库 · JEV决策模型(Beta)' } },
       { path: 'settings', name: 'settings', component: () => import('@/views/Settings.vue'), meta: { title: '设置' } }
     ]
   },
