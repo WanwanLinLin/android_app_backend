@@ -22,7 +22,6 @@ from modules.session.views import router as session_router
 from modules.connect_check.views import router as connect_check_router
 from modules.llm_test.views import router as llm_test_router
 from modules.kb.views import router as kb_router
-from modules.jev.views import router as jev_router
 from modules.rhn_workflow.views import router as rhn_workflow_router
 from modules.service_proxy.views import router as service_proxy_router
 from utils.apierror import AdminRequiredError, JwtAuthError
@@ -91,7 +90,6 @@ app.include_router(session_router)
 app.include_router(connect_check_router)
 app.include_router(llm_test_router)
 app.include_router(kb_router)
-app.include_router(jev_router)
 app.include_router(rhn_workflow_router)
 app.include_router(service_proxy_router)
 
