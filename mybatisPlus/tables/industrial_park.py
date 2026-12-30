@@ -461,3 +461,25 @@ class ProxyEndpoint(Base):
     create_time = Column(DateTime, default=lambda: beijing_now())
     update_time = Column(DateTime, default=lambda: beijing_now(), onupdate=lambda: beijing_now())
     is_delete = Column(Boolean, index=True, default=False, comment="该条记录是否已被删除")
+
+
+class ProxyApiCallLog(Base):
+    """服务代理 API Key 调用审计日志。
+
+    只保存 API Key 的 id/名称/前缀，不保存明文 key；endpoint_desc 保存调用时的
+    描述快照，端点后续改名或删除不影响历史记录。无外键约束。
+    """
+    __tablename__ = "ProxyApiCallLog"
+
+    id = Column(Integer, primary_key=True, index=True)
+    endpoint_id = Column(Integer, index=True, nullable=False, comment="ProxyEndpoint.id（无外键）")
+    endpoint_name = Column(String(64), nullable=False, comment="调用时的端点标识")
+    endpoint_desc = Column(String(256), default=None, comment="调用时的 ProxyEndpoint.desc 快照")
+    protocol = Column(String(8), nullable=False, comment="协议：http|ws")
+    api_key_id = Column(Integer, index=True, nullable=False, comment="UserApiKey.id（无外键）")
+    api_key_name = Column(String(64), default=None, comment="API Key 名称")
+    key_prefix = Column(String(16), nullable=False, comment="API Key 展示前缀，非明文密钥")
+    owner_name = Column(String(64), nullable=True, comment="API Key 归属用户名")
+    call_time = Column(DateTime, index=True, nullable=False, default=lambda: beijing_now(),
+                       comment="调用开始时间（北京时间）")
+    duration_ms = Column(Float, nullable=False, comment="调用时长（毫秒）")

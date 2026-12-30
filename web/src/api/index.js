@@ -29,6 +29,9 @@ export const connectCheck = (payload) => http.post('/v1/connectCheck', payload)
 export const sessionList = (params) => http.get('/v1/session/list', { params })
 export const sessionGet = (id) => http.get(`/v1/session/get/${id}`)
 
+// ===================== 服务代理 API调用日志（登录用户；普通用户仅看自己的 key）=====================
+export const proxyCallLogList = (params) => http.get('/v1/proxy-call-log/list', { params })
+
 // ===================== 资源 CRUD（TTS / ASR / LLM / CHATTEMPLATE）=====================
 // 全部接口均需 JWT（http 拦截器自动注入 Authorization）；
 // TTS/figure 的 get 详情额外要求对称加密头（getNeedsAccesskey: true）

@@ -56,8 +56,8 @@ async def get_api_key_by_hash(key_hash: str):
             return None
         k.last_used_time = beijing_now()
         await session.commit()
-        return {"id": k.id, "name": k.name, "created_by": k.created_by,
-                "owner_name": k.owner_name}
+        return {"id": k.id, "name": k.name, "key_prefix": k.key_prefix,
+                "created_by": k.created_by, "owner_name": k.owner_name}
 
 
 async def get_api_key(key_id: int):

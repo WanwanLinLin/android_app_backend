@@ -11,6 +11,7 @@ const routes = [
       { path: 'tenants', name: 'tenants', component: () => import('@/views/Tenants.vue'), meta: { title: '租户管理' } },
       { path: 'tenants/:id/resources', name: 'tenantResources', component: () => import('@/views/TenantResources.vue'), meta: { title: '租户资源管理' } },
       { path: 'sessions', name: 'sessions', component: () => import('@/views/Sessions.vue'), meta: { title: '对话记录' } },
+      { path: 'apiCallLogs', name: 'apiCallLogs', component: () => import('@/views/ApiCallLogs.vue'), meta: { title: 'API调用日志' } },
       // 旧资源池（TTS/ASR/LLM Factories）页面已下线（2026-10-22）：
       // 资源管理统一走「基础插件 + 个性插件」，对话模板保留查看/绑定
       { path: 'chatTemplate', name: 'chatTemplate', component: () => import('@/views/ResourceList.vue'), props: { resType: 'CHATTEMPLATE' }, meta: { title: '对话模板' } },

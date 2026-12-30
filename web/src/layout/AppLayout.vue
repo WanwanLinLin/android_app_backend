@@ -21,6 +21,10 @@
           <el-icon><ChatLineSquare /></el-icon>
           <span>对话记录</span>
         </el-menu-item>
+        <el-menu-item index="/apiCallLogs">
+          <el-icon><List /></el-icon>
+          <span>API调用日志</span>
+        </el-menu-item>
       </el-menu>
 
       <div class="menu-caption">插件体系</div>
@@ -114,7 +118,7 @@ import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Cpu, OfficeBuilding, MagicStick,
-  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Notebook, Guide, Setting, ArrowDown
+  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Notebook, Guide, List, Setting, ArrowDown
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logout } from '@/api'

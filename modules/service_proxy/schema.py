@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from typing import Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AddProxyEndpointModel(BaseModel):
@@ -23,3 +23,8 @@ class UpdateProxyEndpointModel(BaseModel):
     category: Union[str, None] = None
     forward_query: Union[bool, None] = None
     auth_required: Union[bool, None] = None
+
+
+class ProxyCallLogQuery(BaseModel):
+    page: int = Field(default=1, ge=1)
+    size: int = Field(default=20, ge=1, le=100)

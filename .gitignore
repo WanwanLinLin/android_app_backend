@@ -19,3 +19,4 @@ dist_new
 backup/*
 my_tasks/*
 outputs/*
+mybatisPlus/migrate/versions/*
