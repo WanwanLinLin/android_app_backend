@@ -1,6 +1,6 @@
 # 接口文档：Qwen3-ASR 语音识别（平台代理入口）
 
-> 面向对接方（前端 / 安卓 / 第三方系统）· 版本 V1.2 · 更新日期 2026-12-30
+> 面向对接方（前端 / 安卓 / 第三方系统）· 版本 V1.3 · 更新日期 2026-12-30
 >
 > 整段识别接口（第 1~7 节）的响应示例、错误码、体积上限均为 **2026-12-07 对线上入口实测结果**；
 > 流式识别接口（第 8 节，WebSocket）的协议与消息序列为 **2026-12-30 实测验证**，非推导。
@@ -345,8 +345,8 @@ fun recognize(file: File, apiKey: String, hotwords: String = ""): Pair<String, S
 
 | 入口 | 地址 | 现状（2026-12-30 实测） |
 |---|---|---|
-| 外网正式入口 | `ws://113.108.106.173:8852/v1/proxy/qwen3-asr-recognition` | ✅ **可用**（公网 IP 直连后端 8852，无中间转发层；实测假 key 握手 → 403 鉴权拒绝，链路正常）。⚠️ `ws://` 为明文传输（apikey 与音频不加密），适合安卓/服务端等非浏览器客户端；浏览器页面处于 https 时会被混合内容拦截，见下行 wss 入口 |
-| 外网 wss 入口（加密，待开通） | `wss://szrsource.itomx.cn/v1/proxy/qwen3-asr-recognition` | ⚠️ **暂不可用**：公网网关（39.108.113.20，nginx/1.30.0）未透传 `Upgrade/Connection` 头，升级请求被降级成普通 HTTP，平台按 HTTP 路由返回 `{"code":404,...}`。1.52 的 8842 nginx 层已于 2026-12-30 补配透传（该层已验证），仅剩网关层；补配后可用——届时它是浏览器 https 页面唯一的加密入口 |
+| 外网直连后端（明文） | `ws://113.108.106.173:8852/v1/proxy/qwen3-asr-recognition` | ✅ **可用**（公网 IP 直连后端 8852，无中间转发层；实测假 key 握手 → 403 鉴权拒绝，链路正常）。⚠️ `ws://` 为明文传输（apikey 与音频不加密），适合安卓/服务端等非浏览器客户端；浏览器页面处于 https 时会被混合内容拦截，请使用下行 wss 入口 |
+| 外网正式 WSS 入口（加密） | `wss://szrsource.itomx.cn/v1/proxy/qwen3-asr-recognition` | ✅ **可用**（2026-12-30 用临时 Key 全链路实测：握手成功，`vad_start/chunk/vad_stop/transcription` 完整返回，最终识别为中文；无 Key 握手返回 403 属正常鉴权拒绝）。浏览器 https 页面可直接使用，推荐加密入口 |
 | 内网入口（经 8842） | `ws://192.168.1.52:8842/v1/proxy/qwen3-asr-recognition` | ✅ 可用（2026-12-30 补配 Upgrade 透传后实测；**仅限内网**，勿下发给外部对接方） |
 | 内网联调入口（直连后端） | `ws://192.168.1.52:8852/v1/proxy/qwen3-asr-recognition` | ✅ 可用（**仅限内网**，勿下发给外部对接方） |
 | 本地开发 | `ws://127.0.0.1:8852/v1/proxy/qwen3-asr-recognition` | ✅ 本地起 `run.py` 后可用 |
@@ -446,7 +446,7 @@ fun recognize(file: File, apiKey: String, hotwords: String = ""): Pair<String, S
 ```
 发起 WS 连接
   ├─ 握手失败（浏览器 1006 / 客户端 HTTP 403）
-  │     → key 无效或已停用 / 端点名写错（连字符！）/ 端点下架 / 误用 wss://szrsource 入口（网关未透传升级头，见 8.2）
+  │     → key 未提供/无效/已停用 / 端点名写错（连字符！）/ 端点下架；正式 wss 入口无 key 时 403 也是正常鉴权拒绝
   ├─ 连接成功
   │     ├─ 收到 type=error（resource busy...）→ 上游并发满，退避几秒后重连
   │     ├─ 心跳（~5s/条）持续到达 → 连接活着；纯静音无其它消息属正常
@@ -466,11 +466,15 @@ fun recognize(file: File, apiKey: String, hotwords: String = ""): Pair<String, S
 import asyncio, json, wave
 import websockets
 
-# 外网正式入口（已实测可用）；内网联调可换 ws://192.168.1.52:8852（见 8.2）
-URL = "ws://113.108.106.173:8852/v1/proxy/qwen3-asr-recognition?apikey=sk-你的key"
+# 正式加密入口（2026-12-30 全链路实测可用）；非浏览器客户端推荐用 Header 传 key
+API_KEY = "sk-你的key"
+URL = "wss://szrsource.itomx.cn/v1/proxy/qwen3-asr-recognition"
 
 async def main():
-    async with websockets.connect(URL, max_size=None) as ws:
+    async with websockets.connect(
+        URL, max_size=None,
+        additional_headers={"Authorization": f"Bearer {API_KEY}"}
+    ) as ws:
         # ① 首帧必须发 JSON 配置
         await ws.send(json.dumps({
             "vad_max_thre": 0.9, "vad_min_thre": 0.65,
@@ -506,10 +510,9 @@ asyncio.run(main())
 #### JavaScript（浏览器）
 
 ```js
-// 外网入口 ws://113.108.106.173:8852 为明文：仅 http 页面/非浏览器环境可用；
-// 浏览器 https 页面会被混合内容拦截，wss://szrsource.itomx.cn 待网关补配透传后可用（见 8.2）
+// 正式加密入口：浏览器 https 页面可直接使用；浏览器 WebSocket 只能通过 query 传 apikey
 const ws = new WebSocket(
-  "ws://113.108.106.173:8852/v1/proxy/qwen3-asr-recognition?apikey=" + encodeURIComponent(API_KEY));
+  "wss://szrsource.itomx.cn/v1/proxy/qwen3-asr-recognition?apikey=" + encodeURIComponent(API_KEY));
 
 ws.onopen = () => ws.send(JSON.stringify({
   vad_max_thre: 0.9, vad_min_thre: 0.65, silence_threshold_ms: 2200, language: null }));
@@ -554,6 +557,8 @@ python3 test/stream_asr_mic_demo.py --devices
 
 ## 9. 变更记录
 
+> 变更记录保留历史状态；当前入口可用性以第 8.2 节为准。
+
 | 日期 | 变更 |
 |---|---|
 | 2026-12-03 | 代理鉴权口径修正：Header 与 `?apikey=` 任一命中即放行（此前 query 绝对优先会顶掉合法 Bearer 导致误判 401） |
@@ -562,3 +567,4 @@ python3 test/stream_asr_mic_demo.py --devices
 | 2026-12-30 | 新增第 8 节：流式识别接口（WebSocket，`qwen3-asr-recognition`）完整协议说明，消息序列经 2026-12-30 实测验证；实测外网 wss 入口暂因网关未透传升级头不可用（内网 8852 直连可用）；新增本机麦克风联调脚本 `test/stream_asr_mic_demo.py` |
 | 2026-12-30 | 1.52 的 8842 nginx（`/etc/nginx/conf.d/android_admin_8842.conf`）补配 `proxy_set_header Upgrade/Connection` WebSocket 透传（改动前备份为 `.bak_20261230`，`nginx -t` 通过后 reload），内网 `ws://192.168.1.52:8842` 入口实测可用；外网 wss 剩余拦截点定位为公网网关（39.108.113.20，nginx/1.30.0），需网关层补配 |
 | 2026-12-30 | 流式接口外网正式入口改为 `ws://113.108.106.173:8852`（公网 IP 直连后端 8852，假 key 握手 403 实测验证可用）；`wss://szrsource.itomx.cn` 仍因公网网关未透传 Upgrade 头不可用，作为浏览器 https 页面的加密入口待网关补配 |
+| 2026-12-30 | 正式 `wss://szrsource.itomx.cn/v1/proxy/qwen3-asr-recognition` 经临时 Key 全链路实测可用：握手成功并返回中文 `transcription`；无 key 握手 403 为正常鉴权拒绝，测试 key 已软删 |

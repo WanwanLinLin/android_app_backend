@@ -1,9 +1,9 @@
-"""LLM 自动化测试任务数据访问层。
+"""插件自动化测试任务数据访问层。
 
 归属口径与个性插件一致（严格私有）：owner_id 恒为创建者本人，仅本人
 可改/删/运行/下载；admin 列表可见全部（治理用途），但不代改别人的任务。
-校验规则/插件列表/多轮问题的合法性在写入口做（规则类型、插件存在与
-类别、问题数量上限）。
+校验规则/插件列表/测试文本的合法性在写入口做。task_type=LLM 沿用原有
+多轮对话与规则校验；task_type=TTS 目前仅接受 MiniMax 个性插件，不做 AI 判定。
 """
 from datetime import datetime, timedelta
 from typing import List, Union
@@ -12,8 +12,17 @@ from sqlalchemy import func, or_, select, update
 
 from utils.common.schema import GeneticResponse
 from utils.plugin_test.runner import JUDGE_RULE_TYPES, MAX_TURNS
-from .tables.industrial_park import CustomPlugin, PluginTestRun, PluginTestTask, beijing_now
+from .tables.industrial_park import (BasePlugin, CustomPlugin, PluginTestRun,
+                                     PluginTestTask, beijing_now)
 from .tables.sqlcli import AsyncSessionLocal
+
+TASK_TYPES = ("LLM", "TTS")
+TTS_TEST_BASE_PLUGIN = "minimax"
+
+
+def _task_type(value):
+    task_type = str(value or "LLM").upper()
+    return task_type if task_type in TASK_TYPES else None
 
 
 def _alive(m):
@@ -21,7 +30,8 @@ def _alive(m):
 
 
 def _serialize(t: PluginTestTask, mine: bool = True) -> dict:
-    return {"id": t.id, "name": t.name, "desc": t.desc,
+    return {"id": t.id, "task_type": t.task_type or "LLM",
+            "name": t.name, "desc": t.desc,
             "plugin_ids": t.plugin_ids or [],
             "test_prompts": _prompts_of(t),
             "rules": t.rules or [],
@@ -45,10 +55,11 @@ def _prompts_of(t: PluginTestTask) -> list:
     return prompts
 
 
-def _validate_prompts(prompts) -> Union[list, tuple]:
-    """归一化多轮问题：返回 list（通过）或 (None, err)（拒绝）。
+def _validate_prompts(prompts, label="测试问题") -> Union[list, tuple]:
+    """归一化测试文本：返回 list（通过）或 (None, err)（拒绝）。
 
-    允许为空——runner 有默认问题；非空时最多 MAX_TURNS 条、每条非空。
+    允许为空——runner 有默认文本；非空时最多 MAX_TURNS 条、每条非空。
+    LLM 中这些文本是连续对话的问题，TTS 中这些文本是依次合成的文本。
     """
     if prompts in (None, []):
         return []
@@ -58,10 +69,10 @@ def _validate_prompts(prompts) -> Union[list, tuple]:
     for p in prompts:
         p = str(p or "").strip()
         if not p:
-            return None, "测试问题不能为空行"
+            return None, f"{label}不能为空行"
         cleaned.append(p)
     if len(cleaned) > MAX_TURNS:
-        return None, f"测试问题最多 {MAX_TURNS} 个（{MAX_TURNS} 轮连续对话），当前 {len(cleaned)} 个"
+        return None, f"{label}最多 {MAX_TURNS} 个，当前 {len(cleaned)} 个"
     return cleaned
 
 
@@ -81,25 +92,42 @@ def _validate_rules(rules) -> Union[str, None]:
     return None
 
 
-async def _validate_plugin_ids(plugin_ids) -> Union[str, None]:
-    """所选插件必须全部是存在、未删除的 LLM 个性插件。"""
+async def _validate_plugin_ids(plugin_ids, category="LLM", base_name=None) -> Union[str, None]:
+    """所选插件必须全部是存在、未删除且类别匹配的个性插件。
+
+    TTS 自动化测试当前只支持 MiniMax：base_name=minimax 会同时校验所属
+    BasePlugin，避免把其他 TTS Provider 静默当成 MiniMax 测试。
+    """
     if not plugin_ids or not isinstance(plugin_ids, list):
-        return "请至少选择一个 LLM 个性插件"
+        return f"请至少选择一个 {category} 个性插件"
     async with AsyncSessionLocal() as session:
-        rows = set((await session.scalars(
-            select(CustomPlugin.id).where(CustomPlugin.id.in_(plugin_ids),
-                                          CustomPlugin.category == "LLM",
-                                          _alive(CustomPlugin)))).all())
+        if base_name:
+            stmt = (select(CustomPlugin.id)
+                    .join(BasePlugin, BasePlugin.id == CustomPlugin.base_plugin_id)
+                    .where(CustomPlugin.id.in_(plugin_ids),
+                           CustomPlugin.category == category,
+                           _alive(CustomPlugin), _alive(BasePlugin),
+                           BasePlugin.name == base_name))
+        else:
+            # LLM 沿用原有校验口径，不因基础插件关联变化而收紧存量任务。
+            stmt = (select(CustomPlugin.id)
+                    .where(CustomPlugin.id.in_(plugin_ids),
+                           CustomPlugin.category == category,
+                           _alive(CustomPlugin)))
+        rows = set((await session.scalars(stmt)).all())
     missing = [i for i in plugin_ids if i not in rows]
     if missing:
-        return f"插件不存在或不是 LLM 类别：{'、'.join(str(m) for m in missing)}"
+        requirement = f" {category} 类别" + (f"且基础插件为 {base_name}" if base_name else "")
+        return f"插件不存在或不符合{requirement}：{'、'.join(str(m) for m in missing)}"
     return None
 
 
-async def get_task_list(admin: bool, user_id: int):
-    """任务列表（轻量，不含完整报告）。严格私有：普通用户仅见自己的；admin 见全部。"""
+async def get_task_list(admin: bool, user_id: int, task_type=None):
+    """任务列表（轻量，不含完整报告）。可按 task_type 过滤。"""
     async with AsyncSessionLocal() as session:
         stmt = select(PluginTestTask).where(_alive(PluginTestTask))
+        if task_type:
+            stmt = stmt.where(PluginTestTask.task_type == str(task_type).upper())
         if not admin:
             stmt = stmt.where(PluginTestTask.owner_id == user_id)
         rows = (await session.scalars(stmt.order_by(PluginTestTask.id.desc()))).all()
@@ -145,13 +173,21 @@ def _schedule_fields(kwargs, old_enabled=False, old_time=None, old_status=None):
 
 
 async def create_task(user_id: int, **kwargs):
-    err = await _validate_plugin_ids(kwargs.get("plugin_ids"))
+    task_type = _task_type(kwargs.get("task_type"))
+    if not task_type:
+        return GeneticResponse(code=400, msg="task_type 必须是 LLM 或 TTS")
+    base_name = TTS_TEST_BASE_PLUGIN if task_type == "TTS" else None
+    err = await _validate_plugin_ids(kwargs.get("plugin_ids"), category=task_type,
+                                     base_name=base_name)
     if err:
         return GeneticResponse(code=400, msg=err)
+    if task_type == "TTS" and kwargs.get("rules"):
+        return GeneticResponse(code=400, msg="TTS自动化测试不支持结果校验规则，仅判断合成是否成功")
     err = _validate_rules(kwargs.get("rules"))
     if err:
         return GeneticResponse(code=400, msg=err)
-    prompts = _validate_prompts(kwargs.get("test_prompts"))
+    prompts = _validate_prompts(kwargs.get("test_prompts"),
+                                label="合成文本" if task_type == "TTS" else "测试问题")
     if isinstance(prompts, tuple):
         return GeneticResponse(code=400, msg=prompts[1])
     enabled, stime, status, err = _schedule_fields(kwargs)
@@ -162,10 +198,10 @@ async def create_task(user_id: int, **kwargs):
         return GeneticResponse(code=400, msg="任务名称不能为空")
     async with AsyncSessionLocal() as session:
         async with session.begin():
-            t = PluginTestTask(name=name, desc=kwargs.get("desc"),
+            t = PluginTestTask(task_type=task_type, name=name, desc=kwargs.get("desc"),
                                plugin_ids=kwargs.get("plugin_ids"),
                                test_prompts=prompts or None,
-                               rules=kwargs.get("rules") or [],
+                               rules=[] if task_type == "TTS" else (kwargs.get("rules") or []),
                                schedule_enabled=enabled, schedule_time=stime,
                                schedule_status=status,
                                # 新建默认开启钉钉播报（仅定时运行结果会播）
@@ -188,16 +224,31 @@ async def update_task(id: int, admin: bool, user_id: int, **kwargs):
                 return GeneticResponse(code=403, msg="只能修改自己创建的测试任务")
             if t.schedule_status == "running":
                 return GeneticResponse(code=400, msg="定时任务正在运行中，稍后再改")
-            if "plugin_ids" in kwargs:
-                err = await _validate_plugin_ids(kwargs.get("plugin_ids"))
+            old_type = t.task_type or "LLM"
+            new_type = _task_type(kwargs.get("task_type", old_type))
+            if not new_type:
+                return GeneticResponse(code=400, msg="task_type 必须是 LLM 或 TTS")
+            type_changed = new_type != old_type
+            if type_changed and "plugin_ids" not in kwargs:
+                return GeneticResponse(code=400, msg="切换任务类型后请重新选择对应类型的插件")
+            if "plugin_ids" in kwargs or type_changed:
+                base_name = TTS_TEST_BASE_PLUGIN if new_type == "TTS" else None
+                err = await _validate_plugin_ids(kwargs.get("plugin_ids"), category=new_type,
+                                                 base_name=base_name)
                 if err:
                     return GeneticResponse(code=400, msg=err)
+            if new_type == "TTS" and kwargs.get("rules"):
+                return GeneticResponse(code=400, msg="TTS自动化测试不支持结果校验规则，仅判断合成是否成功")
             if "rules" in kwargs:
                 err = _validate_rules(kwargs.get("rules"))
                 if err:
                     return GeneticResponse(code=400, msg=err)
+            if new_type == "TTS":
+                # TTS 不使用 LLM 规则；切换类型时也清空旧规则，防止误触发 AI 判定。
+                kwargs["rules"] = []
             if "test_prompts" in kwargs:
-                prompts = _validate_prompts(kwargs.get("test_prompts"))
+                prompts = _validate_prompts(
+                    kwargs.get("test_prompts"), label="合成文本" if new_type == "TTS" else "测试问题")
                 if isinstance(prompts, tuple):
                     return GeneticResponse(code=400, msg=prompts[1])
                 kwargs["test_prompts"] = prompts or None
@@ -208,8 +259,9 @@ async def update_task(id: int, admin: bool, user_id: int, **kwargs):
                 old_time=t.schedule_time, old_status=t.schedule_status)
             if err:
                 return GeneticResponse(code=400, msg=err)
-            for k in ("name", "desc", "plugin_ids", "test_prompts", "test_prompt", "rules",
-                      "notify_dingtalk"):
+            kwargs["task_type"] = new_type
+            for k in ("task_type", "name", "desc", "plugin_ids", "test_prompts", "test_prompt",
+                      "rules", "notify_dingtalk"):
                 if k in kwargs:
                     setattr(t, k, kwargs[k])
             t.schedule_enabled, t.schedule_time, t.schedule_status = enabled, stime, status
@@ -309,7 +361,7 @@ async def get_run(run_id: int, admin: bool, user_id: int):
 
 
 async def get_task_notify_info(id: int):
-    """钉钉异常告警用：取 (任务名, 任务描述, 是否播报)。不存在返回 (None, None, None)。
+    """钉钉异常告警用：取 (任务名, 任务描述, 是否播报, 任务类型)。
 
     与 get_one_task 不同——不做权限判断（后台调度器内部使用），存量行
     notify_dingtalk 为 NULL 视为开启。多列查询必须用 execute().first() 取
@@ -318,11 +370,12 @@ async def get_task_notify_info(id: int):
     """
     async with AsyncSessionLocal() as session:
         row = (await session.execute(
-            select(PluginTestTask.name, PluginTestTask.desc, PluginTestTask.notify_dingtalk)
+            select(PluginTestTask.name, PluginTestTask.desc, PluginTestTask.notify_dingtalk,
+                   PluginTestTask.task_type)
             .where(PluginTestTask.id == id))).first()
         if not row:
-            return None, None, None
-        return row[0], row[1], row[2] is not False
+            return None, None, None, None
+        return row[0], row[1], row[2] is not False, row[3] or "LLM"
 
 
 async def reschedule_task(id: int):

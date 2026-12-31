@@ -84,14 +84,16 @@ def build_report_pdf(report: dict) -> bytes:
                             leftIndent=2, rightIndent=2)
     st_cell = ParagraphStyle("c", fontName=font, fontSize=9, leading=13)
 
+    kind = "TTS" if str(report.get("task_type") or "LLM").upper() == "TTS" else "LLM"
+    kind_label = "TTS 自动化测试报告" if kind == "TTS" else "LLM 自动化测试报告"
     buf = BytesIO()
     doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=16 * mm, rightMargin=16 * mm,
                             topMargin=16 * mm, bottomMargin=16 * mm,
-                            title=f"LLM自动化测试报告 - {report.get('task_name', '')}")
+                            title=f"{kind_label} - {report.get('task_name', '')}")
     story = []
 
     s = report.get("summary") or {}
-    story.append(Paragraph(_esc(f"LLM 自动化测试报告 · {report.get('task_name', '')}"), st_title))
+    story.append(Paragraph(_esc(f"{kind_label} · {report.get('task_name', '')}"), st_title))
     trig = {"manual": "手动运行", "scheduled": "定时运行"}.get(report.get("trigger"),
                                                                report.get("trigger", "—"))
     story.append(Paragraph(
@@ -99,12 +101,16 @@ def build_report_pdf(report: dict) -> bytes:
              f"运行时间：{report.get('run_time') or report.get('last_run_time') or '—'} ｜ "
              f"结果：共 {s.get('total', 0)} 项，通过 {s.get('ok', 0)}，失败 {s.get('fail', 0)}"), st_sub))
 
-    # 测试问题（多轮）与规则
+    # 测试文本（LLM 多轮问题 / TTS 待合成文本）与规则
     prompts = report.get("prompts") or ([report.get("prompt")] if report.get("prompt") else [])
-    story.append(Paragraph(f"测试问题（共 {len(prompts)} 轮连续对话）", st_h))
-    qa_rows = [[Paragraph("轮次", st_cell), Paragraph("问题", st_cell)]]
+    prompt_title = (f"待合成文本（共 {len(prompts)} 条，按顺序调用）" if kind == "TTS"
+                    else f"测试问题（共 {len(prompts)} 轮连续对话）")
+    story.append(Paragraph(prompt_title, st_h))
+    qa_rows = [[Paragraph("序号" if kind == "TTS" else "轮次", st_cell),
+                Paragraph("文本" if kind == "TTS" else "问题", st_cell)]]
     for i, p in enumerate(prompts, start=1):
-        qa_rows.append([Paragraph(f"第{i}轮", st_cell), Paragraph(_esc(p), st_cell)])
+        qa_rows.append([Paragraph(f"第{i}条" if kind == "TTS" else f"第{i}轮", st_cell),
+                        Paragraph(_esc(p), st_cell)])
     qt = Table(qa_rows, colWidths=[20 * mm, 138 * mm])
     qt.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (-1, -1), font),
@@ -116,7 +122,9 @@ def build_report_pdf(report: dict) -> bytes:
     rules = report.get("rules") or []
     rule_label = {"contains": "包含", "not_contains": "不包含",
                   "regex": "正则匹配", "llm_judge": "AI 判定"}
-    story.append(Paragraph("结果校验规则（针对全部对话内容）", st_h))
+    rule_title = ("判定方式（仅判断 MiniMax 是否合成成功）" if kind == "TTS"
+                  else "结果校验规则（针对全部对话内容）")
+    story.append(Paragraph(rule_title, st_h))
     if rules:
         rows = [[Paragraph("类型", st_cell), Paragraph("规则内容", st_cell)]]
         for r in rules:
@@ -131,7 +139,9 @@ def build_report_pdf(report: dict) -> bytes:
             ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
         story.append(t)
     else:
-        story.append(Paragraph("（未配置规则，仅测联通性与输出非空）", st_sub))
+        no_rules = ("（TTS 仅判断 MiniMax 是否返回非空音频，不调用 AI 判定）" if kind == "TTS"
+                    else "（未配置规则，仅测联通性与输出非空）")
+        story.append(Paragraph(no_rules, st_sub))
 
     # 各插件结果
     story.append(Paragraph("插件测试明细", st_h))
@@ -162,6 +172,7 @@ def build_report_pdf(report: dict) -> bytes:
             blocks.append(Paragraph(_esc(f"错误：{it['error']}"),
                                     ParagraphStyle("e", parent=st_body, textColor=FAIL_COLOR)))
         turns = it.get("turns") or []
+        calls = it.get("calls") or []
         if turns:
             blocks.append(Paragraph(f"对话记录（{len(turns)} 轮）：", st_body))
             for t in turns:
@@ -172,6 +183,20 @@ def build_report_pdf(report: dict) -> bytes:
                 elif t.get("error"):
                     blocks.append(Paragraph(_esc(f"答：（失败：{t['error']}）"),
                                               ParagraphStyle("te", parent=st_out, textColor=FAIL_COLOR)))
+                blocks.append(Spacer(1, 1.5 * mm))
+        elif calls:
+            blocks.append(Paragraph(f"MiniMax 调用明细（共 {len(calls)} 条，按顺序）：", st_body))
+            for call in calls:
+                call_ok = bool(call.get("ok"))
+                result = (f"通过，音频 {call.get('audio_bytes', 0)} 字节" if call_ok
+                          else f"失败：{call.get('error') or '未知错误'}")
+                blocks.append(Paragraph(
+                    _esc(f"第{call.get('index')}条 文本：{call.get('text')}"),
+                    ParagraphStyle("ct", parent=st_sub, textColor=colors.HexColor("#2b3350"))))
+                blocks.append(Paragraph(
+                    _esc(result),
+                    ParagraphStyle("cr", parent=st_out,
+                                   textColor=PASS_COLOR if call_ok else FAIL_COLOR)))
                 blocks.append(Spacer(1, 1.5 * mm))
         elif it.get("output"):  # 旧版单轮报告兼容
             blocks.append(Paragraph("模型输出：", st_body))

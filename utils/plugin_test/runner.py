@@ -1,6 +1,6 @@
 """LLM 自动化测试执行器：多轮真实对话 + 自定义规则校验 + 判定模型。
 
-一次运行（run_task）= 对任务选定的每个 LLM 个性插件：
+一次 LLM 运行（_run_llm_task）= 对任务选定的每个 LLM 个性插件：
   1. 运行时解析（resolve_runtime_config，插件不可用直接判失败并给出原因）
   2. importlib 加载 provider（与 modules/stream/views.py 对话链完全同型）
   3. 在同一会话里按 test_prompts 顺序逐轮提问（最多 MAX_TURNS=10 轮，
@@ -305,8 +305,8 @@ async def _check_rules(rules, transcript: str, output_text: str):
 
 # ---------------------------------------------------------------- 运行入口
 
-async def run_task(task_id: int, trigger: str = "manual"):
-    """执行一个测试任务并把报告写回 PluginTestTask（调度器/手动运行共用）。
+async def _run_llm_task(task_id: int, trigger: str = "manual"):
+    """执行一个 LLM 测试任务并把报告写回 PluginTestTask（调度器/手动运行共用）。
 
     任务级并发不需要并行——插件逐个跑，避免同一时刻打爆被测服务；
     返回报告 dict（同时已落库）。每次运行同时留档一条 PluginTestRun
@@ -371,7 +371,8 @@ async def run_task(task_id: int, trigger: str = "manual"):
     ok_cnt = sum(1 for i in items if i["ok"])
     run_time = beijing_now().strftime("%Y-%m-%d %H:%M:%S")
     report = {
-        "task_id": task_id, "task_name": name, "task_desc": desc, "trigger": trigger,
+        "task_id": task_id, "task_type": "LLM", "task_name": name,
+        "task_desc": desc, "trigger": trigger,
         "run_time": run_time,
         "prompts": prompts,
         "rules": rules,
@@ -398,3 +399,23 @@ async def run_task(task_id: int, trigger: str = "manual"):
                 last_summary=report["summary"], last_report=report))
         await session.commit()
     return report
+
+
+async def run_task(task_id: int, trigger: str = "manual"):
+    """公开入口：按任务的 task_type 分派到 LLM 或 TTS 执行器。"""
+    from sqlalchemy import select
+    from mybatisPlus.tables.industrial_park import PluginTestTask
+    from mybatisPlus.tables.sqlcli import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as session:
+        task_type = await session.scalar(
+            select(PluginTestTask.task_type).where(PluginTestTask.id == task_id))
+    if task_type == "TTS":
+        from utils.plugin_test.tts_runner import run_tts_task
+        return await run_tts_task(task_id, trigger=trigger)
+    return await _run_llm_task(task_id, trigger=trigger)
+
+
+async def run_any_task(task_id: int, trigger: str = "manual"):
+    """兼容入口：与 run_task 同样按任务类型分派。"""
+    return await run_task(task_id, trigger=trigger)

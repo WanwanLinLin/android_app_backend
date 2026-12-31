@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""LLM 自动化测试结果播报到钉钉群。
+"""LLM / TTS 插件自动化测试结果播报到钉钉群。
 
 时机（2026-11-17 与用户确认）：只播【定时运行】的结果——手动「立即运行 /
 一键测试」属调试行为，不刷群。任务级开关 PluginTestTask.notify_dingtalk
@@ -58,6 +58,12 @@ def _task_label(report: dict) -> str:
     return "未知"
 
 
+def _report_kind(report: dict) -> str:
+    return ("TTS自动化测试"
+            if str((report or {}).get("task_type") or "LLM").upper() == "TTS"
+            else "LLM自动化测试")
+
+
 def build_markdown(report: dict):
     """由测试报告生成群消息 (title, markdown_text)。"""
     summary = report.get("summary") or {}
@@ -66,8 +72,9 @@ def build_markdown(report: dict):
     bad = [i for i in items if not i.get("ok")]
     passed = not bad and total > 0
     trigger = "每日定时" if report.get("trigger") == "scheduled" else "手动运行"
-    title = (f"LLM自动化测试通过（{ok}/{total}）" if passed
-             else f"LLM自动化测试失败（{ok}/{total} 通过）")
+    kind = _report_kind(report)
+    title = (f"{kind}通过（{ok}/{total}）" if passed
+             else f"{kind}失败（{ok}/{total} 通过）")
 
     lines = [f"### {'✅' if passed else '❌'} {title}",
              f"- **测试任务**：{_task_label(report)}（#{report.get('task_id')}）",
@@ -102,18 +109,19 @@ async def notify_report(report: dict):
     """定时运行完成后播报结果。返回是否实际发送成功；内部不抛异常。"""
     if (report or {}).get("trigger") != "scheduled":
         return False  # 手动运行不播，避免调试刷群
+    kind = _report_kind(report)
     if not _notify_enabled(report):
         scheduled_task_logger.info(
-            f"LLM自动化测试 任务#{report.get('task_id')} 已关闭钉钉播报，跳过")
+            f"{kind} 任务#{report.get('task_id')} 已关闭钉钉播报，跳过")
         return False
     try:
         title, text = build_markdown(report)
     except Exception as e:
-        scheduled_task_logger.error(f"LLM自动化测试 钉钉播报生成消息失败: {e}")
+        scheduled_task_logger.error(f"{kind} 钉钉播报生成消息失败: {e}")
         return False
     ok, detail = await dingtalk.send_markdown(title, text)
     scheduled_task_logger.info(
-        f"LLM自动化测试 钉钉播报 任务#{report.get('task_id')} 运行#{report.get('run_id')} "
+        f"{kind} 钉钉播报 任务#{report.get('task_id')} 运行#{report.get('run_id')} "
         f"→ {'成功' if ok else f'失败（{detail}）'}")
     return ok
 
@@ -121,18 +129,19 @@ async def notify_report(report: dict):
 async def notify_failure(task_id: int, err):
     """定时任务整体执行异常告警（展示用的任务信息与开关从库里现查）。"""
     from mybatisPlus.plugin_test_orm import get_task_notify_info
-    name, desc, notify = await get_task_notify_info(task_id)
+    name, desc, notify, task_type = await get_task_notify_info(task_id)
     if notify is False:
         scheduled_task_logger.info(
-            f"LLM自动化测试 任务#{task_id} 已关闭钉钉播报，跳过异常告警")
+            f"插件自动化测试 任务#{task_id} 已关闭钉钉播报，跳过异常告警")
         return False
-    title = "LLM自动化测试执行异常"
-    text = ("### ⚠️ LLM自动化测试执行异常\n"
+    kind = "TTS自动化测试" if str(task_type or "LLM").upper() == "TTS" else "LLM自动化测试"
+    title = f"{kind}执行异常"
+    text = (f"### ⚠️ {kind}执行异常\n"
             f"- **测试任务**：{_task_label({'task_desc': desc, 'task_name': name})}（#{task_id}）\n"
             "- **触发方式**：每日定时\n"
             f"- **异常信息**：{_one_line(err, 300)}\n\n"
             "本次定时运行未完成、结果未更新，请到后台检查被测插件与服务。")
     ok, detail = await dingtalk.send_markdown(title, text)
     scheduled_task_logger.info(
-        f"LLM自动化测试 钉钉异常告警 任务#{task_id} → {'成功' if ok else f'失败（{detail}）'}")
+        f"{kind} 钉钉异常告警 任务#{task_id} → {'成功' if ok else f'失败（{detail}）'}")
     return ok

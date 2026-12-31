@@ -49,6 +49,10 @@
           <el-icon><Aim /></el-icon>
           <span>LLM自动化测试</span>
         </el-menu-item>
+        <el-menu-item index="/ttsAutoTest">
+          <el-icon><Microphone /></el-icon>
+          <span>TTS自动化测试</span>
+        </el-menu-item>
       </el-menu>
 
       <div class="menu-caption">知识库</div>
@@ -113,7 +117,7 @@ import { ElMessage } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 import {
   Cpu, OfficeBuilding, MagicStick,
-  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Notebook, List, Setting, ArrowDown
+  Document, Location, SwitchButton, ChatLineSquare, Grid, Aim, Microphone, Notebook, List, Setting, ArrowDown
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { logout } from '@/api'

@@ -19,8 +19,11 @@ router = APIRouter(responses={status.HTTP_404_NOT_FOUND: {"description": "Not fo
 # 归属严格私有（与个性插件一致）：仅创建者可改/删/运行/下载，admin 列表可见全部。
 
 @router.get("/v1/llmTest/task/list", summary="测试任务列表", tags=["通用接口"])
-async def _list_tasks(admin: dict = Depends(current_admin)):
-    return GeneticResponse(data=await get_task_list(is_admin(admin), admin["id"]))
+async def _list_tasks(task_type: str = "LLM", admin: dict = Depends(current_admin)):
+    if task_type not in ("LLM", "TTS"):
+        return GeneticResponse(code=400, msg="task_type 必须是 LLM 或 TTS")
+    return GeneticResponse(data=await get_task_list(is_admin(admin), admin["id"],
+                                                    task_type=task_type))
 
 
 @router.get("/v1/llmTest/task/get/{id}", summary="测试任务详情（含最近报告）", tags=["通用接口"])
@@ -68,10 +71,10 @@ async def _run_task(id: int, background: BackgroundTasks, admin: dict = Depends(
         return GeneticResponse(code=403 if err == "无权查看该任务" else 400, msg=err)
     if id in _running:
         return GeneticResponse(code=400, msg="该任务正在运行中，请等待本次完成")
-    from utils.plugin_test.runner import run_task
+    from utils.plugin_test.runner import run_any_task
     _running.add(id)
     try:
-        report = await run_task(id, trigger="manual")
+        report = await run_any_task(id, trigger="manual")
     except Exception as e:
         return GeneticResponse(code=500, msg=f"运行失败：{e}")
     finally:
@@ -87,12 +90,12 @@ async def _run_task_async(id: int, background: BackgroundTasks, admin: dict = De
         return GeneticResponse(code=403 if err == "无权查看该任务" else 400, msg=err)
     if id in _running:
         return GeneticResponse(code=400, msg="该任务正在运行中，请等待本次完成")
-    from utils.plugin_test.runner import run_task
+    from utils.plugin_test.runner import run_any_task
 
     async def _wrap():
         _running.add(id)
         try:
-            await run_task(id, trigger="manual")
+            await run_any_task(id, trigger="manual")
         except Exception as e:
             from utils.getLogs import scheduled_task_logger
             scheduled_task_logger.error(f"LLM自动化测试 后台运行任务#{id}失败: {e}")
@@ -114,11 +117,14 @@ _batch: dict = {"running": False, "total": 0, "done": 0, "ok": 0, "fail": 0,
 
 
 @router.post("/v1/llmTest/task/runAll", summary="一键运行全部测试任务（后台，最多5并发）", tags=["通用接口"])
-async def _run_all_tasks(background: BackgroundTasks, admin: dict = Depends(current_admin)):
+async def _run_all_tasks(background: BackgroundTasks, task_type: str = "LLM",
+                         admin: dict = Depends(current_admin)):
+    if task_type not in ("LLM", "TTS"):
+        return GeneticResponse(code=400, msg="task_type 必须是 LLM 或 TTS")
     if _batch["running"]:
         return GeneticResponse(code=400, msg="一键测试批次正在运行中，请等待本批完成")
     is_adm = is_admin(admin)
-    data = await get_task_list(is_adm, admin["id"])
+    data = await get_task_list(is_adm, admin["id"], task_type=task_type)
     # 可见即可运行（admin 可跑别人的，与单任务 run 口径一致）；提交时已被
     # 手动/定时占用的直接跳过，不占排队名额
     targets, skipped = [], 0
@@ -129,7 +135,7 @@ async def _run_all_tasks(background: BackgroundTasks, admin: dict = Depends(curr
             targets.append((r["id"], r["name"]))
     if not targets:
         return GeneticResponse(code=400, msg="没有可运行的测试任务（不存在或全部正在运行中）")
-    from utils.plugin_test.runner import run_task
+    from utils.plugin_test.runner import run_any_task
     from utils.getLogs import scheduled_task_logger
     import asyncio
 
@@ -156,7 +162,7 @@ async def _run_all_tasks(background: BackgroundTasks, admin: dict = Depends(curr
                 current.add(tname)
                 _sync_current()
                 try:
-                    report = await run_task(tid, trigger="manual")
+                    report = await run_any_task(tid, trigger="manual")
                     summary = report.get("summary") or {}
                     _batch["ok" if not summary.get("fail") else "fail"] += 1
                 except Exception as e:
@@ -200,7 +206,8 @@ async def _report_pdf(id: int, admin: dict = Depends(current_admin)):
         pdf_bytes = build_report_pdf(report)
     except RuntimeError as e:
         return GeneticResponse(code=500, msg=str(e))
-    fname = urllib.parse.quote(f"LLM测试报告_{data['name']}_{report.get('run_time') or ''}.pdf")
+    task_label = "TTS" if data.get("task_type") == "TTS" else "LLM"
+    fname = urllib.parse.quote(f"{task_label}测试报告_{data['name']}_{report.get('run_time') or ''}.pdf")
     return Response(content=pdf_bytes, media_type="application/pdf", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{fname}"})
 
@@ -240,7 +247,8 @@ async def _run_pdf(run_id: int, admin: dict = Depends(current_admin)):
         pdf_bytes = build_report_pdf(report)
     except RuntimeError as e:
         return GeneticResponse(code=500, msg=str(e))
+    task_label = "TTS" if report.get("task_type") == "TTS" else "LLM"
     fname = urllib.parse.quote(
-        f"LLM测试报告_{data.get('task_name') or data['task_id']}_{data.get('run_time') or ''}.pdf")
+        f"{task_label}测试报告_{data.get('task_name') or data['task_id']}_{data.get('run_time') or ''}.pdf")
     return Response(content=pdf_bytes, media_type="application/pdf", headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{fname}"})

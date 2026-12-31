@@ -281,13 +281,15 @@ class DigitalHumanChatTemplate(Base):
     status = shelf_status()
 
 class PluginTestTask(Base):
-    """LLM 自动化测试任务——批量测试 LLM 个性插件的联通性与输出质量。
+    """插件自动化测试任务——按 task_type 支持 LLM / TTS 个性插件测试。
 
-    一次运行 = 对 plugin_ids 中每个插件，在同一会话里按 test_prompts
+    LLM 任务：对 plugin_ids 中每个插件，在同一会话里按 test_prompts
     顺序逐轮提问（最多 10 轮），收集全部对话后按 rules 校验（contains /
     not_contains / regex / llm_judge，其中 llm_judge 把完整对话记录交给
-    config.yaml generic_llm 的判定模型），结果汇总成报告（last_report）
-    并支持导出 PDF 下载。
+    config.yaml generic_llm 的判定模型）。
+    TTS 任务：对 plugin_ids 中每个 MiniMax 个性插件、每条 test_prompts
+    文本依次调用 MiniMax API，仅判断是否返回非空音频，不做 AI 判定。
+    两类任务共用结果汇总报告（last_report）、历史记录和 PDF 下载。
 
     归属沿用个性插件的严格私有口径：owner_id 恒为创建者本人，仅本人
     可改/删/运行；admin 列表可见全部（治理用途）。
@@ -306,9 +308,11 @@ class PluginTestTask(Base):
     __tablename__ = "PluginTestTask"
 
     id = Column(Integer, primary_key=True, index=True)
+    task_type = Column(String(10), nullable=False, default="LLM", server_default="LLM",
+                       comment="测试任务类型：LLM|TTS")
     name = Column(String(128), nullable=False, comment="任务名称")
     desc = Column(String(256), default=None, comment="任务描述")
-    plugin_ids = Column(JSON, default=None, comment="待测 LLM 个性插件 id 列表（CustomPlugin.id）")
+    plugin_ids = Column(JSON, default=None, comment="待测个性插件 id 列表（CustomPlugin.id）")
     test_prompt = Column(Text, default=None, comment="旧版单轮测试问题（已由 test_prompts 取代，兼容保留）")
     test_prompts = Column(JSON, default=None, comment="多轮测试问题列表（同一会话按序提问，最多10轮）")
     rules = Column(JSON, default=None, comment="结果校验规则列表 [{type,value}]，针对全部对话内容校验，空=只测联通性")

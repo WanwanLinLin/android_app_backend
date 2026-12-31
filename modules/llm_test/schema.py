@@ -9,6 +9,7 @@ class RuleModel(BaseModel):
 
 
 class AddLlmTestTaskModel(BaseModel):
+    task_type: Union[str, None] = None  # LLM（默认）| TTS（目前仅 MiniMax）
     name: str
     desc: Union[str, None] = None
     plugin_ids: List[int]
@@ -20,6 +21,7 @@ class AddLlmTestTaskModel(BaseModel):
 
 
 class UpdateLlmTestTaskModel(BaseModel):
+    task_type: Union[str, None] = None
     name: Union[str, None] = None
     desc: Union[str, None] = None
     plugin_ids: Union[List[int], None] = None
